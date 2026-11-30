@@ -14,10 +14,10 @@ import pickle
 import requests
 
 # ==========================================
-# HARDCODED API KEYS (For immediate demo use)
+# API KEYS (GEMINI_API_KEY loaded from Render Environment)
 # ==========================================
 TMDB_API_KEY = os.environ.get("TMDB_API_KEY", "1e9a8541b13e1d9dff9ac2bda6d982e5").strip()
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "AQ.Ab8RN6JyKoaqDzL2EDw09PVFabnQVAFb6Kx0eF4dl6rojFW3IA").strip()
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 # ==========================================
 
 SENTIMENT_MODEL = None
@@ -343,7 +343,7 @@ def api_chat():
             f"User Question: {user_message}"
         )
         
-        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"
         
         payload = {"contents": [{"parts": [{"text": prompt}]}]}
         
