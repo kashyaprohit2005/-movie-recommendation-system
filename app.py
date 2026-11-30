@@ -13,6 +13,12 @@ import bs4 as bs
 import pickle
 import requests
 
+# ==========================================
+# ENVIRONMENT VARIABLES (Set these on Render)
+# ==========================================
+TMDB_API_KEY = os.environ.get("TMDB_API_KEY", "").strip()
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+
 # Load Sentiment Analysis Model & Vectorizer (lazy, with fallback training)
 SENTIMENT_MODEL = None
 SENTIMENT_VECTORIZER = None
@@ -25,8 +31,10 @@ def load_sentiment_models():
     model_path = 'nlp_model.pkl'
     vectorizer_path = 'tranform.pkl'
     try:
-        SENTIMENT_MODEL = pickle.load(open(model_path, 'rb'))
-        SENTIMENT_VECTORIZER = pickle.load(open(vectorizer_path, 'rb'))
+        with open(model_path, 'rb') as f:
+            SENTIMENT_MODEL = pickle.load(f)
+        with open(vectorizer_path, 'rb') as f:
+            SENTIMENT_VECTORIZER = pickle.load(f)
     except Exception as exc:
         print(f"Sentiment model load failed ({exc}). Retraining sentiment model...")
         from train_sentiment import train_and_save
@@ -38,14 +46,6 @@ def analyze_sentiment(review_text):
     vector = vectorizer.transform(np.array([review_text]))
     pred = clf.predict(vector)
     return 'Good' if pred[0] == 1 else 'Bad'
-
-
-# ==========================================
-# HARDCODED API KEYS (For immediate demo use)
-# ==========================================
-TMDB_API_KEY = 
-# ==========================================
-
 
 DATA = None
 COUNT_MATRIX = None
@@ -79,7 +79,7 @@ def rcmd(m):
     return [data['movie_title'].iloc[item[0]] for item in lst]
 
 def get_suggestions():
-    data = pd.read_csv('main_data.csv')
+    data, _ = get_data_and_matrix()
     return list(data['movie_title'].astype(str).str.capitalize())
 
 def fetch_single_poster(title):
@@ -184,6 +184,9 @@ def home():
 
 @app.route("/get_all_movie_data", methods=["POST"])
 def get_all_movie_data():
+    if not TMDB_API_KEY:
+        return jsonify({'status': 'fail', 'message': 'TMDB_API_KEY is not configured on the server.'}), 500
+
     movie_title_input = request.form.get('name', '').strip()
     if not movie_title_input:
         return jsonify({'status': 'fail', 'message': 'Please enter a movie title!'}), 400
@@ -314,11 +317,9 @@ def get_trailer(movie_id):
     except requests.RequestException:
         return jsonify({"success": False, "message": "Failed to retrieve trailer data."}), 502
 
-
 # ==========================================
 # ISOLATED CHATBOT ROUTES (Direct REST API)
 # ==========================================
-
 @app.route('/chat')
 def chat_page():
     return render_template('chat.html')
@@ -328,7 +329,7 @@ def api_chat():
     if not GEMINI_API_KEY or "YOUR_GEMINI" in GEMINI_API_KEY:
         return jsonify({"success": False, "message": "Chatbot offline. Invalid API Key."}), 500
         
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
     user_message = data.get("message", "").strip()
     
     if not user_message:
@@ -343,20 +344,14 @@ def api_chat():
             f"User Question: {user_message}"
         )
         
-        clean_key = GEMINI_API_KEY.strip()
-        
-        # FIX: Upgraded to a current model (3.7-flash) that natively supports AQ. keys
-        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.7-flash:generateContent"
-        
+        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
         payload = {"contents": [{"parts": [{"text": prompt}]}]}
-        
-        # Authentication safely passed in the headers
         headers = {
             "Content-Type": "application/json",
-            "x-goog-api-key": clean_key
+            "x-goog-api-key": GEMINI_API_KEY
         }
         
-        response = requests.post(url, json=payload, headers=headers)
+        response = requests.post(url, json=payload, headers=headers, timeout=15)
         response_data = response.json()
         
         if response.status_code != 200:
@@ -366,9 +361,9 @@ def api_chat():
         return jsonify({"success": True, "reply": reply})
         
     except Exception as e:
-        exact_error = str(e)
-        print(f"CRITICAL GEMINI ERROR: {exact_error}")
-        return jsonify({"success": False, "message": f"SYSTEM ERROR: {exact_error}"}), 500
+        print(f"CRITICAL GEMINI ERROR: {e}")
+        return jsonify({"success": False, "message": f"SYSTEM ERROR: {e}"}), 500
 
 if __name__ == '__main__':
-    app.run(debug=True)
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port, debug=False)
